@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ScaleSim — Kubernetes HPA simulator & tuner</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f97316'/%3E%3Cpath d='M7 23V17M12 23V13M17 23V9M22 23V15M27 23V11' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+<style>
+:root { --bg:#0e1116; --panel:#161b22; --panel2:#1c232d; --line:#2a3340; --text:#e8edf3; --muted:#8b97a8; --orange:#f97316; --amber:#fbbf24; --teal:#2dd4bf; --red:#f43f5e; --blue:#60a5fa; --f:"Inter","Segoe UI",system-ui,sans-serif; --mono:"JetBrains Mono",Consolas,monospace; }
+* { box-sizing:border-box; } html,body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 var(--f); }
+.app { display:grid; grid-template-columns:300px minmax(0,1fr); min-height:100vh; }
+aside { background:var(--panel); border-right:1px solid var(--line); padding:20px 18px; position:sticky; top:0; height:100vh; overflow:auto; }
+.brand { display:flex; align-items:center; gap:10px; font:800 19px var(--f); margin-bottom:6px; } .brand span { color:var(--orange); }
+.tag { color:var(--muted); font-size:12px; margin:0 0 18px; }
+fieldset { border:0; padding:0; margin:0 0 16px; } legend { font:700 11px var(--f); color:var(--orange); letter-spacing:.12em; text-transform:uppercase; margin-bottom:8px; }
+label { display:grid; grid-template-columns:1fr auto; gap:2px 8px; font-size:12.5px; color:#c8d1dc; margin-bottom:10px; }
+label output { font:600 12px var(--mono); color:var(--amber); } label input[type=range] { grid-column:1/-1; width:100%; accent-color:var(--orange); }
+select, .file { width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:13px var(--f); margin-bottom:8px; }
+.file { display:block; text-align:center; cursor:pointer; } button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--amber); outline-offset:2px; }
+main { padding:22px 26px 50px; min-width:0; }
+h1 { font-size:clamp(22px,2.6vw,34px); letter-spacing:-.02em; margin:0 0 6px; } h1 span { color:var(--orange); }
+.lede { color:#b7c2cf; margin:0 0 18px; max-width:900px; }
+.kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.kpi { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+.kpi .k { font:700 10.5px var(--f); letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+.kpi .v { font:800 25px var(--f); margin-top:4px; letter-spacing:-.02em; } .kpi .v .a { color:var(--muted); font-size:15px; } .kpi .v .g { color:var(--teal); } .kpi .v .b { color:var(--red); }
+.kpi .h { font-size:12px; color:var(--muted); }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:14px; }
+.panel h2 { margin:0 0 4px; font-size:14px; } .panel .s { color:var(--muted); font-size:12px; margin:0 0 8px; }
+.two { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:14px; }
+.chart { width:100%; height:auto; display:block; } .chart .grid { stroke:#232b36; } .chart .tick { fill:#7c8899; font:10px var(--f); }
+.legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11.5px; color:var(--muted); } .legend i { display:inline-block; width:14px; height:3px; margin-right:5px; vertical-align:middle; }
+.find { padding:9px 12px; border-left:3px solid var(--orange); background:var(--panel2); border-radius:0 8px 8px 0; margin:6px 0; font-size:13px; } .find b { color:var(--amber); font:700 11.5px var(--mono); }
+pre { background:#0a0d12; border:1px solid var(--line); border-radius:10px; padding:12px; font:12px/1.5 var(--mono); color:#c9d6e3; overflow:auto; max-height:340px; margin:0; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; } td, th { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; } th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+td.num { font-family:var(--mono); } .busy { opacity:.55; transition:opacity .2s; }
+@media (max-width:1050px) { .app { grid-template-columns:1fr; } aside { position:static; height:auto; } .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .two { grid-template-columns:1fr; } main { padding:16px 14px; } }
+</style>
+</head>
+<body>
+<div class="app">
+<aside aria-label="Simulation settings">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#f97316"/><path d="M7 23V17M12 23V13M17 23V9M22 23V15M27 23V11" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Scale<span>Sim</span></div>
+  <p class="tag">Kubernetes HPA v2 simulator & tuner</p>
+  <fieldset><legend>Traffic</legend>
+    <select id="trace" aria-label="Traffic trace"><option value="flash-sale">24 h with a flash sale (19:00)</option><option value="diurnal">24 h diurnal</option><option value="steady">24 h steady</option></select>
+    <label class="file" for="csv">upload traffic CSV (rps)</label><input id="csv" type="file" accept=".csv" hidden />
+  </fieldset>
+  <fieldset><legend>Current HPA</legend>
+    <label>target CPU <output id="o_target"></output><input type="range" id="target" min="30" max="95" step="5" value="80" /></label>
+    <label>min replicas <output id="o_min"></output><input type="range" id="min" min="1" max="10" value="2" /></label>
+    <label>max replicas <output id="o_max"></output><input type="range" id="max" min="5" max="80" value="20" /></label>
+    <label>scale-down window <output id="o_down"></output><input type="range" id="down" min="0" max="900" step="30" value="60" /></label>
+  </fieldset>
+  <fieldset><legend>Service</legend>
+    <label>pod start-up time <output id="o_startup"></output><input type="range" id="startup" min="5" max="240" step="5" value="60" /></label>
+    <label>rps per pod @100% <output id="o_capacity"></output><input type="range" id="capacity" min="10" max="200" step="5" value="50" /></label>
+    <label>latency SLO <output id="o_slo"></output><input type="range" id="slo" min="100" max="2000" step="50" value="300" /></label>
+    <label>violation budget <output id="o_budget"></output><input type="range" id="budget" min="0.05" max="2" step="0.05" value="0.1" /></label>
+  </fieldset>
+</aside>
+<main id="main">
+  <h1>Autoscaling looks fine — <span>until the flash sale.</span></h1>
+  <p class="lede">ScaleSim replays a day of traffic through the real HPA algorithm (tolerance, ready pods only, scale-up policies, scale-down stabilisation, pod start-up delay),
+  then searches for the cheapest configuration that keeps dropped or slow requests inside your SLO budget.</p>
+  <section class="kpis" id="kpis"></section>
+  <section class="panel"><h2>Traffic vs ready capacity</h2><p class="s">Requests/second against what ready pods can serve — gaps are dropped or slow requests</p><div id="cap"></div>
+    <div class="legend"><span><i style="background:#94a3b8"></i>traffic (rps)</span><span><i style="background:#f43f5e"></i>capacity · current HPA</span><span><i style="background:#2dd4bf"></i>capacity · recommended</span></div></section>
+  <section class="two">
+    <div class="panel"><h2>Replicas over the day</h2><div id="rep"></div><div class="legend"><span><i style="background:#f43f5e"></i>current</span><span><i style="background:#2dd4bf"></i>recommended</span><span><i style="background:#fbbf24"></i>static peak</span></div></div>
+    <div class="panel"><h2>Cost vs SLO violations</h2><p class="s" id="ps"></p><div id="pareto"></div></div>
+  </section>
+  <section class="two">
+    <div class="panel"><h2>Findings</h2><div id="finds"></div><table style="margin-top:10px"><thead><tr><th></th><th>current</th><th>recommended</th></tr></thead><tbody id="cfg"></tbody></table></div>
+    <div class="panel"><h2>Recommended HPA (autoscaling/v2)</h2><pre id="yaml"></pre></div>
+  </section>
+</main>
+</div>
+<script>
+/* Tiny dependency-free SVG charts shared by the dashboards. */
+const Charts = (() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (parent) parent.appendChild(e); return e; };
+  const nice = (v) => { if (!isFinite(v) || v === 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v)))); const f = v / p; return (f <= 1 ? 1 : f <= 1.5 ? 1.5 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 3 ? 3 : f <= 4 ? 4 : f <= 5 ? 5 : f <= 6 ? 6 : f <= 8 ? 8 : 10) * p; };
+  const fmt = (v) => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + "M" : Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(1) + "k" : Math.abs(v) >= 10 ? v.toFixed(0) : +v.toFixed(2) + "";
+  function frame(host, { width = 640, height = 220, pad = { l: 44, r: 12, t: 12, b: 26 } } = {}) {
+    host.innerHTML = "";
+    const svg = el("svg", { viewBox: `0 0 ${width} ${height}`, class: "chart", role: "img" }, host);
+    return { svg, width, height, pad, iw: width - pad.l - pad.r, ih: height - pad.t - pad.b };
+  }
+  function axes(f, yMin, yMax, labels, opts = {}) {
+    const g = el("g", { class: "axes" }, f.svg);
+    for (let i = 0; i <= 4; i++) {
+      const v = yMin + ((yMax - yMin) * i) / 4, y = f.pad.t + f.ih - (f.ih * i) / 4;
+      el("line", { x1: f.pad.l, x2: f.pad.l + f.iw, y1: y, y2: y, class: "grid" }, g);
+      el("text", { x: f.pad.l - 6, y: y + 4, "text-anchor": "end", class: "tick" }, g).textContent = (opts.yFmt || fmt)(v);
+    }
+    const n = labels.length, step = Math.max(1, Math.ceil(n / (opts.xTicks || 6)));
+    labels.forEach((l, i) => { if (i % step) return; const x = f.pad.l + (n <= 1 ? 0 : (f.iw * i) / (n - 1)); el("text", { x, y: f.height - 6, "text-anchor": "middle", class: "tick" }, g).textContent = l; });
+  }
+  /** series: [{name, values, color, area?, dash?}] ; marks: [{index, color, label}] ; bands: [{from,to,color}] */
+  function line(host, { labels, series, yMin, yMax, marks = [], bands = [], thresholds = [], ...opts }) {
+    const f = frame(host, opts);
+    const all = series.flatMap((s) => s.values.filter((v) => v != null && isFinite(v))).concat(thresholds.map((t) => t.value));
+    let lo = yMin ?? Math.min(0, ...all), hi = yMax ?? nice(Math.max(...all, 1) * 1.08);
+    if (hi <= lo) hi = lo + 1;
+    const n = labels.length;
+    const X = (i) => f.pad.l + (n <= 1 ? 0 : (f.iw * i) / (n - 1));
+    const Y = (v) => f.pad.t + f.ih - ((v - lo) / (hi - lo)) * f.ih;
+    bands.forEach((b) => el("rect", { x: X(b.from), y: f.pad.t, width: Math.max(2, X(b.to) - X(b.from)), height: f.ih, fill: b.color, class: "band" }, f.svg));
+    axes(f, lo, hi, labels, opts);
+    thresholds.forEach((t) => { el("line", { x1: f.pad.l, x2: f.pad.l + f.iw, y1: Y(t.value), y2: Y(t.value), stroke: t.color, "stroke-dasharray": "5 4", class: "thr" }, f.svg); if (t.label) el("text", { x: f.pad.l + f.iw - 4, y: Y(t.value) - 5, "text-anchor": "end", class: "tick", fill: t.color }, f.svg).textContent = t.label; });
+    series.forEach((s) => {
+      let d = "", started = false;
+      s.values.forEach((v, i) => { if (v == null || !isFinite(v)) { started = false; return; } d += `${started ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`; started = true; });
+      if (s.area && d) { const idx = s.values.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0); el("path", { d: `${d}L${X(idx[idx.length - 1])},${Y(lo)}L${X(idx[0])},${Y(lo)}Z`, fill: s.color, opacity: 0.14 }, f.svg); }
+      el("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-dasharray": s.dash || "", "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+    });
+    marks.forEach((m) => { el("line", { x1: X(m.index), x2: X(m.index), y1: f.pad.t, y2: f.pad.t + f.ih, stroke: m.color, "stroke-width": 1.5, "stroke-dasharray": "3 3" }, f.svg); if (m.label) el("text", { x: X(m.index) + 4, y: f.pad.t + 12, class: "tick", fill: m.color }, f.svg).textContent = m.label; });
+    return f.svg;
+  }
+  /** bars: [{label, value, color}] horizontal */
+  function hbars(host, bars, { width = 520, row = 26, labelW = 170, valueFmt = fmt } = {}) {
+    const height = bars.length * row + 6;
+    const f = frame(host, { width, height, pad: { l: labelW, r: 56, t: 4, b: 2 } });
+    const max = Math.max(...bars.map((b) => b.value), 1e-9);
+    bars.forEach((b, i) => {
+      const y = 4 + i * row;
+      el("text", { x: labelW - 8, y: y + row / 2 + 4, "text-anchor": "end", class: "tick lbl" }, f.svg).textContent = b.label.length > 26 ? b.label.slice(0, 25) + "…" : b.label;
+      el("rect", { x: labelW, y: y + 4, width: Math.max(2, (f.iw * b.value) / max), height: row - 10, rx: 3, fill: b.color }, f.svg);
+      el("text", { x: labelW + Math.max(2, (f.iw * b.value) / max) + 6, y: y + row / 2 + 4, class: "tick" }, f.svg).textContent = valueFmt(b.value);
+    });
+  }
+  return { line, hbars, fmt, el };
+})();
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = { target: (v) => v + " %", min: (v) => v, max: (v) => v, down: (v) => v + " s", startup: (v) => v + " s", capacity: (v) => v, slo: (v) => v + " ms", budget: (v) => (+v).toFixed(2) + " %" };
+let csv = null, timer = null, seq = 0;
+Object.keys(fmt).forEach((id) => { const upd = () => ($("#o_" + id).textContent = fmt[id]($("#" + id).value)); upd(); $("#" + id).addEventListener("input", () => { upd(); schedule(); }); });
+$("#trace").onchange = () => { csv = null; schedule(); };
+$("#csv").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; csv = await f.text(); schedule(); };
+function schedule() { clearTimeout(timer); timer = setTimeout(run, 250); }
+async function run() {
+  const my = ++seq; $("#main").classList.add("busy");
+  const body = { trace: $("#trace").value, csv, budget_pct: +$("#budget").value,
+    hpa: { target_cpu: +$("#target").value, min_replicas: +$("#min").value, max_replicas: Math.max(+$("#max").value, +$("#min").value), down_window_s: +$("#down").value },
+    service: { startup_s: +$("#startup").value, capacity_rps: +$("#capacity").value, slo_ms: +$("#slo").value } };
+  try { const r = await fetch("/api/simulate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); const b = await r.json(); if (!r.ok) throw new Error(b.detail); if (my === seq) render(b); }
+  catch (e) { $("#finds").innerHTML = `<div class="find">${esc(e.message)}</div>`; } finally { if (my === seq) $("#main").classList.remove("busy"); }
+}
+function render(r) {
+  const c = r.current, b = r.recommended, s = r.static_peak, cc = c.config, bc = b.config;
+  const bad = (v) => v > r.slo_budget_pct ? "b" : "g";
+  $("#kpis").innerHTML = `
+    <div class="kpi"><div class="k">SLO violations</div><div class="v"><span class="${bad(c.violation_pct)}">${c.violation_pct}%</span> <span class="a">→</span> <span class="${bad(b.violation_pct)}">${b.violation_pct}%</span></div><div class="h">dropped or slower than ${r.service.slo_ms} ms · budget ${r.slo_budget_pct}%</div></div>
+    <div class="kpi"><div class="k">Cost (pod-hours / day)</div><div class="v">${c.pod_hours} <span class="a">→</span> ${b.pod_hours}</div><div class="h">static peak sizing: ${s.pod_hours} (${s.pods} pods all day)</div></div>
+    <div class="kpi"><div class="k">p95 latency</div><div class="v">${c.p95_latency_ms} <span class="a">→</span> <span class="g">${b.p95_latency_ms}</span></div><div class="h">ms, modelled</div></div>
+    <div class="kpi"><div class="k">Configs searched</div><div class="v">${r.tuning.evaluated}</div><div class="h">${r.tuning.within_budget} meet the budget · ${esc(r.source)}</div></div>`;
+  const n = c.series.rps.length, labels = Array.from({ length: n }, (_, i) => { const m = i; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); });
+  Charts.line($("#cap"), { labels, width: 1300, height: 250, xTicks: 12, series: [{ color: "#94a3b8", values: c.series.rps, area: true, width: 1.2 }, { color: "#f43f5e", values: c.series.capacity, width: 1.6 }, { color: "#2dd4bf", values: b.series.capacity, width: 1.6, dash: "5 3" }] });
+  Charts.line($("#rep"), { labels, width: 760, height: 230, xTicks: 6, series: [{ color: "#f43f5e", values: c.series.replicas, width: 1.6 }, { color: "#2dd4bf", values: b.series.replicas, width: 1.6 }], thresholds: [{ value: s.pods, color: "#fbbf24", label: "static peak" }] });
+  scatter(r);
+  $("#finds").innerHTML = r.findings.map((f) => `<div class="find"><b>${f.kind}</b><br>${esc(f.detail)}</div>`).join("") || '<div class="find">Current settings are within budget.</div>';
+  const rows = [["target CPU", cc.target_cpu + "%", bc.target_cpu + "%"], ["min / max replicas", `${cc.min_replicas} / ${cc.max_replicas}`, `${bc.min_replicas} / ${bc.max_replicas}`], ["scale-up step", `${cc.up_pods} pods or ${cc.up_percent}%`, `${bc.up_pods} pods or ${bc.up_percent}%`], ["scale-down window", cc.down_window_s + " s", bc.down_window_s + " s"], ["scale changes / day", c.scale_events, b.scale_events]];
+  $("#cfg").innerHTML = rows.map(([k, a, z]) => `<tr><td>${k}</td><td class="num">${a}</td><td class="num">${z}</td></tr>`).join("");
+  $("#yaml").textContent = r.manifest;
+}
+function scatter(r) {
+  const W = 560, H = 250, P = { l: 46, r: 12, t: 10, b: 30 };
+  const pts = r.tuning.cloud, xs = pts.map((p) => p.pod_hours).concat([r.current.pod_hours]), ys = pts.map((p) => p.violation_pct).concat([r.current.violation_pct]);
+  const x0 = Math.min(...xs) * 0.95, x1 = Math.max(...xs) * 1.03, y1 = Math.max(...ys, r.slo_budget_pct) * 1.1 || 1;
+  const X = (v) => P.l + ((v - x0) / (x1 - x0)) * (W - P.l - P.r), Y = (v) => P.t + (1 - v / y1) * (H - P.t - P.b);
+  let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="Cost versus SLO violations for each configuration">`;
+  for (let i = 0; i <= 4; i++) { const v = (y1 * i) / 4; s += `<line class="grid" x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="tick" x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(1)}%</text>`; }
+  for (let i = 0; i <= 4; i++) { const v = x0 + ((x1 - x0) * i) / 4; s += `<text class="tick" x="${X(v)}" y="${H - 8}" text-anchor="middle">${v.toFixed(0)} pod-h</text>`; }
+  s += `<rect x="${P.l}" y="${Y(r.slo_budget_pct)}" width="${W - P.l - P.r}" height="${Y(0) - Y(r.slo_budget_pct)}" fill="rgba(45,212,191,.08)"/>`;
+  pts.forEach((p) => (s += `<circle cx="${X(p.pod_hours)}" cy="${Y(p.violation_pct)}" r="3" fill="#475569"/>`));
+  s += `<circle cx="${X(r.current.pod_hours)}" cy="${Y(r.current.violation_pct)}" r="7" fill="#f43f5e"/><text class="tick" fill="#f43f5e" x="${X(r.current.pod_hours) + 10}" y="${Y(r.current.violation_pct) + 4}">current</text>`;
+  s += `<circle cx="${X(r.recommended.pod_hours)}" cy="${Y(r.recommended.violation_pct)}" r="7" fill="#2dd4bf"/><text class="tick" fill="#2dd4bf" x="${X(r.recommended.pod_hours) - 10}" y="${Y(r.recommended.violation_pct) - 10}" text-anchor="end">recommended</text>`;
+  $("#pareto").innerHTML = s + "</svg>";
+  $("#ps").textContent = `Each dot is one simulated HPA configuration · shaded band = within ${r.slo_budget_pct}% budget`;
+}
+run();
+</script>
+</body>
+</html>
